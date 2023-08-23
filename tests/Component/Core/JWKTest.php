@@ -15,6 +15,7 @@ namespace Jose\Tests\Component\Core;
 
 use InvalidArgumentException;
 use Jose\Component\Core\JWK;
+use Jose\Component\Core\Util\ECKey;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -143,5 +144,29 @@ class JWKTest extends TestCase
             'alg' => 'ES256',
             'kid' => '9876543210',
         ]), json_encode($public));
+    }
+
+    /**
+     * @test
+     * @see https://github.com/web-token/jwt-framework/issues/475
+     */
+    public function convertToPEM(): void
+    {
+        // Given
+        $key = '{"kty":"EC","crv":"P-256","x":"GDDdmNtwNvlXN04SEUp20BZJ9im6SQqkP8u4d8G6RAk","y":"AIAxkBwTTqbCcNbqbpk8l_Eh-4KtpgyyHkNJ6K4jnvOv","use":"sig","alg":"ES256","kid":"ayRrlw","key_ops":["verify"]}';
+        $jwk = JWK::createFromJson($key);
+        $expectedPEM = <<<'PEM'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGDDdmNtwNvlXN04SEUp20BZJ9im6
+SQqkP8u4d8G6RAmAMZAcE06mwnDW6m6ZPJfxIfuCraYMsh5DSeiuI57zrw==
+-----END PUBLIC KEY-----
+
+PEM;
+
+        //When
+        $pem = ECKey::convertToPEM($jwk);
+
+        //Then
+        static::assertSame($expectedPEM, $pem);
     }
 }
