@@ -47,6 +47,9 @@ abstract class AESGCM implements ContentEncryptionAlgorithm
      */
     public function decryptContent(string $data, string $cek, string $iv, ?string $aad, string $encoded_protected_header, string $tag): string
     {
+        if (16 !== mb_strlen($tag, '8bit')) {
+            throw new RuntimeException('Unable to decrypt the content');
+        }
         $calculated_aad = $encoded_protected_header;
         if (null !== $aad) {
             $calculated_aad .= '.'.Base64UrlSafe::encodeUnpadded($aad);

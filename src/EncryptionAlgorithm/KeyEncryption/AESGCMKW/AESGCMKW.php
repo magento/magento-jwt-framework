@@ -59,6 +59,9 @@ abstract class AESGCMKW implements KeyWrapping
 
         $tag = Base64UrlSafe::decode($completeHeader['tag']);
         $iv = Base64UrlSafe::decode($completeHeader['iv']);
+        if (16 !== mb_strlen($tag, '8bit')) {
+            throw new RuntimeException('Unable to decrypt the CEK');
+        }
 
         $mode = sprintf('aes-%d-gcm', $this->getKeySize());
         $cek = openssl_decrypt($encrypted_cek, $mode, $kek, OPENSSL_RAW_DATA, $iv, $tag, '');
