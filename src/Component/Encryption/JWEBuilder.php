@@ -415,8 +415,8 @@ class JWEBuilder
     }
 
     /**
-     * A key obtained by key agreement must have the size the content encryption algorithm needs: the content
-     * encryption algorithms pad a short key with zero bytes instead of rejecting it.
+     * A key obtained by key agreement must have the size the content encryption algorithm needs, and a direct key at
+     * least that size: the content encryption algorithms pad a short key with zero bytes instead of rejecting it.
      */
     private function determineCEK(array &$additionalHeader): string
     {
@@ -457,8 +457,12 @@ class JWEBuilder
                 if ('oct' !== $key->get('kty')) {
                     throw new RuntimeException('Wrong key type.');
                 }
+                $cek = Base64UrlSafe::decode($key->get('k'));
+                if (mb_strlen($cek, '8bit') * 8 < $this->contentEncryptionAlgorithm->getCEKSize()) {
+                    throw new InvalidArgumentException('Invalid CEK size');
+                }
 
-                return Base64UrlSafe::decode($key->get('k'));
+                return $cek;
 
             default:
                 throw new InvalidArgumentException(sprintf('Unsupported key management mode "%s".', $this->keyManagementMode));

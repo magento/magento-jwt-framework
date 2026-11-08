@@ -410,14 +410,14 @@ class EncrypterTest extends EncryptionTest
      */
     public function encryptAndLoadCompactWithDirectKeyEncryption(): void
     {
-        $jweBuilder = $this->getJWEBuilderFactory()->create(['dir'], ['A192CBC-HS384'], ['DEF']);
-        $jweDecrypter = $this->getJWEDecrypterFactory()->create(['dir'], ['A192CBC-HS384'], ['DEF']);
+        $jweBuilder = $this->getJWEBuilderFactory()->create(['dir'], ['A128CBC-HS256'], ['DEF']);
+        $jweDecrypter = $this->getJWEDecrypterFactory()->create(['dir'], ['A128CBC-HS256'], ['DEF']);
 
         $jwe = $jweBuilder
             ->create()->withPayload(json_encode($this->getKeyToEncrypt()))
             ->withSharedProtectedHeader([
                 'kid' => 'DIR_1',
-                'enc' => 'A192CBC-HS384',
+                'enc' => 'A128CBC-HS256',
                 'alg' => 'dir',
             ])
             ->addRecipient($this->getDirectKey())
@@ -428,7 +428,7 @@ class EncrypterTest extends EncryptionTest
         $loaded = $this->getJWESerializerManager()->unserialize($jwe);
 
         static::assertEquals('dir', $loaded->getSharedProtectedHeaderParameter('alg'));
-        static::assertEquals('A192CBC-HS384', $loaded->getSharedProtectedHeaderParameter('enc'));
+        static::assertEquals('A128CBC-HS256', $loaded->getSharedProtectedHeaderParameter('enc'));
         static::assertFalse($loaded->hasSharedHeaderParameter('zip'));
         static::assertNull($loaded->getPayload());
 
