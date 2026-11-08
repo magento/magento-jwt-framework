@@ -18,6 +18,7 @@ use function count;
 use InvalidArgumentException;
 use function is_array;
 use function is_string;
+use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Core\Util\JsonConverter;
 use Jose\Component\Signature\JWS;
 use LogicException;
@@ -77,7 +78,8 @@ final class JSONGeneralSerializer extends Serializer
      */
     public function unserialize(string $input): JWS
     {
-        $data = JsonConverter::decode($input);
+        $json = new BoundedJsonDecoder();
+        $data = $json->decode($input);
         if (!isset($data['signatures'])) {
             throw new InvalidArgumentException('Unsupported input.');
         }
@@ -89,7 +91,7 @@ final class JSONGeneralSerializer extends Serializer
             if (!isset($signature['signature'])) {
                 throw new InvalidArgumentException('Unsupported input.');
             }
-            [$encodedProtectedHeader, $protectedHeader, $header] = $this->processHeaders($signature);
+            [$encodedProtectedHeader, $protectedHeader, $header] = $this->processHeaders($signature, $json);
             $signatures[] = [
                 'signature' => Base64UrlSafe::decode($signature['signature']),
                 'protected' => $protectedHeader,
@@ -128,10 +130,10 @@ final class JSONGeneralSerializer extends Serializer
         return $isPayloadEncoded;
     }
 
-    private function processHeaders(array $signature): array
+    private function processHeaders(array $signature, BoundedJsonDecoder $json): array
     {
         $encodedProtectedHeader = $signature['protected'] ?? null;
-        $protectedHeader = null === $encodedProtectedHeader ? [] : JsonConverter::decode(Base64UrlSafe::decode($encodedProtectedHeader));
+        $protectedHeader = null === $encodedProtectedHeader ? [] : $json->decode(Base64UrlSafe::decode($encodedProtectedHeader));
         $header = array_key_exists('header', $signature) ? $signature['header'] : [];
 
         return [$encodedProtectedHeader, $protectedHeader, $header];

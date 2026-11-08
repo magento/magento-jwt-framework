@@ -16,6 +16,7 @@ namespace Jose\Component\Signature\Serializer;
 use function count;
 use InvalidArgumentException;
 use function is_array;
+use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Core\Util\JsonConverter;
 use Jose\Component\Signature\JWS;
 use ParagonIE\ConstantTime\Base64UrlSafe;
@@ -70,7 +71,8 @@ final class JSONFlattenedSerializer extends Serializer
      */
     public function unserialize(string $input): JWS
     {
-        $data = JsonConverter::decode($input);
+        $json = new BoundedJsonDecoder();
+        $data = $json->decode($input);
         if (!is_array($data)) {
             throw new InvalidArgumentException('Unsupported input.');
         }
@@ -81,7 +83,7 @@ final class JSONFlattenedSerializer extends Serializer
 
         if (isset($data['protected'])) {
             $encodedProtectedHeader = $data['protected'];
-            $protectedHeader = JsonConverter::decode(Base64UrlSafe::decode($data['protected']));
+            $protectedHeader = $json->decode(Base64UrlSafe::decode($data['protected']));
         } else {
             $encodedProtectedHeader = null;
             $protectedHeader = [];

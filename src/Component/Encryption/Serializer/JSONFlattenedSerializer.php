@@ -16,6 +16,7 @@ namespace Jose\Component\Encryption\Serializer;
 use function array_key_exists;
 use function count;
 use InvalidArgumentException;
+use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Core\Util\JsonConverter;
 use Jose\Component\Encryption\JWE;
 use Jose\Component\Encryption\Recipient;
@@ -67,14 +68,15 @@ final class JSONFlattenedSerializer implements JWESerializer
 
     public function unserialize(string $input): JWE
     {
-        $data = JsonConverter::decode($input);
+        $json = new BoundedJsonDecoder();
+        $data = $json->decode($input);
         $this->checkData($data);
 
         $ciphertext = Base64UrlSafe::decode($data['ciphertext']);
         $iv = Base64UrlSafe::decode($data['iv']);
         $tag = Base64UrlSafe::decode($data['tag']);
         $aad = array_key_exists('aad', $data) ? Base64UrlSafe::decode($data['aad']) : null;
-        [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader] = $this->processHeaders($data);
+        [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader] = $this->processHeaders($data, $json);
         $encryptedKey = array_key_exists('encrypted_key', $data) ? Base64UrlSafe::decode($data['encrypted_key']) : null;
         $header = array_key_exists('header', $data) ? $data['header'] : [];
 
@@ -100,10 +102,10 @@ final class JSONFlattenedSerializer implements JWESerializer
         }
     }
 
-    private function processHeaders(array $data): array
+    private function processHeaders(array $data, BoundedJsonDecoder $json): array
     {
         $encodedSharedProtectedHeader = array_key_exists('protected', $data) ? $data['protected'] : null;
-        $sharedProtectedHeader = $encodedSharedProtectedHeader ? JsonConverter::decode(Base64UrlSafe::decode($encodedSharedProtectedHeader)) : [];
+        $sharedProtectedHeader = $encodedSharedProtectedHeader ? $json->decode(Base64UrlSafe::decode($encodedSharedProtectedHeader)) : [];
         $sharedHeader = $data['unprotected'] ?? [];
 
         return [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader];

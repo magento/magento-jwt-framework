@@ -15,7 +15,7 @@ namespace Jose\Component\Encryption\Serializer;
 
 use function count;
 use InvalidArgumentException;
-use Jose\Component\Core\Util\JsonConverter;
+use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Encryption\JWE;
 use Jose\Component\Encryption\Recipient;
 use LogicException;
@@ -69,7 +69,7 @@ final class CompactSerializer implements JWESerializer
 
         try {
             $encodedSharedProtectedHeader = $parts[0];
-            $sharedProtectedHeader = JsonConverter::decode(Base64UrlSafe::decode($encodedSharedProtectedHeader));
+            $sharedProtectedHeader = (new BoundedJsonDecoder())->decode(Base64UrlSafe::decode($encodedSharedProtectedHeader));
             $encryptedKey = '' === $parts[1] ? null : Base64UrlSafe::decode($parts[1]);
             $iv = Base64UrlSafe::decode($parts[2]);
             $ciphertext = Base64UrlSafe::decode($parts[3]);
