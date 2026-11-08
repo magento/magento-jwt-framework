@@ -14,9 +14,7 @@ declare(strict_types=1);
 namespace Jose\Component\Encryption\Algorithm\KeyEncryption\Util;
 
 use function chr;
-use function count;
 use InvalidArgumentException;
-use function is_array;
 use Jose\Component\Core\Util\BigInteger;
 use Jose\Component\Core\Util\Hash;
 use Jose\Component\Core\Util\RSAKey;
@@ -123,16 +121,11 @@ class RSACrypt
         if (0 >= $length) {
             throw new RuntimeException();
         }
-        $plaintext = mb_str_split($plaintext, $length, '8bit');
-        if (!is_array($plaintext)) {
-            throw new RuntimeException('Invalid payload');
-        }
-        $ciphertext = '';
-        foreach ($plaintext as $m) {
-            $ciphertext .= self::encryptRSAESOAEP($key, $m, $hash);
+        if (mb_strlen($plaintext, '8bit') > $length) {
+            throw new InvalidArgumentException('Message too long');
         }
 
-        return $ciphertext;
+        return self::encryptRSAESOAEP($key, $plaintext, $hash);
     }
 
     /**
@@ -143,19 +136,11 @@ class RSACrypt
         if (0 >= $key->getModulusLength()) {
             throw new RuntimeException('Invalid modulus length');
         }
-        $hash = Hash::$hash_algorithm();
-        $ciphertext = mb_str_split($ciphertext, $key->getModulusLength(), '8bit');
-        if (!is_array($ciphertext)) {
-            throw new RuntimeException('Invalid ciphertext');
-        }
-        $ciphertext[count($ciphertext) - 1] = str_pad($ciphertext[count($ciphertext) - 1], $key->getModulusLength(), chr(0), STR_PAD_LEFT);
-        $plaintext = '';
-        foreach ($ciphertext as $c) {
-            $temp = self::getRSAESOAEP($key, $c, $hash);
-            $plaintext .= $temp;
+        if (mb_strlen($ciphertext, '8bit') > $key->getModulusLength()) {
+            throw new RuntimeException('Unable to decrypt');
         }
 
-        return $plaintext;
+        return self::getRSAESOAEP($key, str_pad($ciphertext, $key->getModulusLength(), chr(0), STR_PAD_LEFT), Hash::$hash_algorithm());
     }
 
     private static function extractRSA15KeyOrRandom(string $em, int $expectedKeyLength): string
