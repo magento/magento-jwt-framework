@@ -63,21 +63,18 @@ final class ECDHES implements KeyAgreement
             case 'P-256':
             case 'P-384':
             case 'P-521':
-                $curve = $this->getCurve($public_key->get('crv'));
-                if (function_exists('openssl_pkey_derive')) {
-                    try {
-                        $publicPem = ECKey::convertPublicKeyToPEM($public_key);
-                        $privatePem = ECKey::convertPrivateKeyToPEM($private_key);
-
-                        $res = openssl_pkey_derive($publicPem, $privatePem, $curve->getSize());
-                        if (false === $res) {
-                            throw new RuntimeException('Unable to derive the key');
-                        }
-
-                        return $res;
-                    } catch (Throwable $throwable) {
-                        //Does nothing. Will fallback to the pure PHP function
+                $privateKey = $this->loadPrivateKeyWithOpenSSL($private_key);
+                if (null !== $privateKey) {
+                    $res = openssl_pkey_derive(ECKey::convertPublicKeyToPEM($public_key), $privateKey);
+                    if (false === $res) {
+                        throw new RuntimeException('Unable to derive the key');
                     }
+
+                    return $res;
+                }
+                $curve = $this->getCurve($public_key->get('crv'));
+                if (!$this->fitsCurve($public_key->get('x'), $curve) || !$this->fitsCurve($public_key->get('y'), $curve)) {
+                    throw new RuntimeException('Unable to derive the key');
                 }
 
                 $rec_x = $this->convertBase64ToBigInteger($public_key->get('x'));
@@ -210,6 +207,35 @@ final class ECDHES implements KeyAgreement
         if (true === $is_private && !$key->has('d')) {
             throw new InvalidArgumentException('The key parameter "d" is missing.');
         }
+    }
+
+    /**
+     * When OpenSSL can load the private key, it computes the agreement and its refusal of the public key is final. The
+     * PHP implementation is left to the keys it cannot load and to installations without openssl_pkey_derive().
+     *
+     * @return null|\OpenSSLAsymmetricKey|resource
+     */
+    private function loadPrivateKeyWithOpenSSL(JWK $key)
+    {
+        if (!function_exists('openssl_pkey_derive')) {
+            return null;
+        }
+
+        try {
+            $privateKey = openssl_pkey_get_private(ECKey::convertPrivateKeyToPEM($key));
+        } catch (Throwable $throwable) {
+            return null;
+        }
+
+        return false === $privateKey ? null : $privateKey;
+    }
+
+    /**
+     * Without GMP, converting a coordinate to a big integer takes more than linear time in its length.
+     */
+    private function fitsCurve(string $coordinate, Curve $curve): bool
+    {
+        return strlen(ltrim(Base64UrlSafe::decode($coordinate), "\0")) <= (int) ceil($curve->getSize() / 8);
     }
 
     /**
