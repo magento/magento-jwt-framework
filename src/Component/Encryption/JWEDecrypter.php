@@ -195,9 +195,13 @@ class JWEDecrypter
     private function decryptCEK(Algorithm $key_encryption_algorithm, ContentEncryptionAlgorithm $content_encryption_algorithm, JWK $recipientKey, ?JWK $senderKey, Recipient $recipient, array $completeHeader): string
     {
         if ($key_encryption_algorithm instanceof DirectEncryption) {
+            $this->checkEncryptedKeyIsEmpty($recipient);
+
             return $key_encryption_algorithm->getCEK($recipientKey);
         }
         if ($key_encryption_algorithm instanceof KeyAgreement) {
+            $this->checkEncryptedKeyIsEmpty($recipient);
+
             return $key_encryption_algorithm->getAgreementKey($content_encryption_algorithm->getCEKSize(), $content_encryption_algorithm->name(), $recipientKey, $senderKey, $completeHeader);
         }
         if ($key_encryption_algorithm instanceof KeyAgreementWithKeyWrapping) {
@@ -212,6 +216,19 @@ class JWEDecrypter
         }
 
         throw new InvalidArgumentException('Unsupported CEK generation');
+    }
+
+    /**
+     * Direct encryption and direct key agreement transport no key (RFC 7516, section 5.2, step 10). The authentication
+     * tag does not cover the encrypted key, so nothing else rejects a token in which it was filled.
+     *
+     * @throws InvalidArgumentException if the encrypted key is not empty
+     */
+    private function checkEncryptedKeyIsEmpty(Recipient $recipient): void
+    {
+        if ('' !== ($recipient->getEncryptedKey() ?? '')) {
+            throw new InvalidArgumentException('The encrypted key must be empty with direct encryption or direct key agreement.');
+        }
     }
 
     private function decryptPayload(JWE $jwe, string $cek, ContentEncryptionAlgorithm $content_encryption_algorithm, array $completeHeader): string
