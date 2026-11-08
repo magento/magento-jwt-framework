@@ -16,13 +16,18 @@ namespace Jose\Component\Core\Util;
 use function array_key_exists;
 use function chr;
 use function count;
+use function extension_loaded;
 use InvalidArgumentException;
+use function is_string;
 use Jose\Component\Core\JWK;
 use function ltrim;
+use const OPENSSL_NO_PADDING;
 use function ord;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use RuntimeException;
 use function sprintf;
+use function str_pad;
+use const STR_PAD_LEFT;
 use function strlen;
 
 /**
@@ -224,6 +229,33 @@ class RSAKey
         $result .= '-----END '.($this->private ? 'RSA PRIVATE' : 'PUBLIC').' KEY-----'.PHP_EOL;
 
         return $result;
+    }
+
+    /**
+     * Computes input^e mod n (RSAEP, RSAVP1) on big-endian strings as long as the modulus. OpenSSL computes it when the
+     * extension is loaded, so that the cost does not depend on the big integer calculator.
+     *
+     * @param RSAKey $key
+     *
+     * @throws RuntimeException if the input is not a representative or if OpenSSL refuses the key
+     */
+    public static function applyPublicKey(self $key, string $input): string
+    {
+        $public = self::toPublic($key);
+        if (strlen($input) !== $public->getModulusLength()) {
+            throw new RuntimeException('The input must be as long as the modulus.');
+        }
+        if (!extension_loaded('openssl')) {
+            $output = self::exponentiate($public, BigInteger::createFromBinaryString($input))->toBytes();
+
+            return str_pad($output, $public->getModulusLength(), "\0", STR_PAD_LEFT);
+        }
+        $output = '';
+        if (!openssl_public_encrypt($input, $output, $public->toPEM(), OPENSSL_NO_PADDING) || !is_string($output)) {
+            throw new RuntimeException('Unable to apply the public key.');
+        }
+
+        return $output;
     }
 
     /**

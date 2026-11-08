@@ -112,9 +112,7 @@ class RSA
         if (mb_strlen($signature, '8bit') !== $key->getModulusLength()) {
             throw new RuntimeException();
         }
-        $s2 = BigInteger::createFromBinaryString($signature);
-        $m2 = RSAKey::exponentiate($key, $s2);
-        $em = self::convertIntegerToOctetString($m2, $key->getModulusLength());
+        $em = RSAKey::applyPublicKey($key, $signature);
         $modBits = 8 * $key->getModulusLength();
 
         return self::verifyEMSAPSS($message, $em, $modBits - 1, Hash::$hash());
