@@ -93,7 +93,12 @@ abstract class AESGCMKW implements KeyWrapping
             throw new InvalidArgumentException('The key parameter "k" is invalid.');
         }
 
-        return Base64UrlSafe::decode($k);
+        $k = Base64UrlSafe::decode($k);
+        if (mb_strlen($k, '8bit') * 8 < $this->getKeySize()) {
+            throw new InvalidArgumentException('Invalid key length.');
+        }
+
+        return $k;
     }
 
     /**

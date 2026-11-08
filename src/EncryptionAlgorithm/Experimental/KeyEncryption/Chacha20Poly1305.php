@@ -115,7 +115,12 @@ final class Chacha20Poly1305 implements KeyEncryption
             throw new InvalidArgumentException('The key parameter "k" is invalid.');
         }
 
-        return Base64UrlSafe::decode($k);
+        $k = Base64UrlSafe::decode($k);
+        if (mb_strlen($k, '8bit') < 32) {
+            throw new InvalidArgumentException('Invalid key length.');
+        }
+
+        return $k;
     }
 
     /**

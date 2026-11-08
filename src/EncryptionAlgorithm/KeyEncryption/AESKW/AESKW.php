@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Jose\Component\Encryption\Algorithm\KeyEncryption;
 
+use AESKW\A128KW as A128KWWrapper;
+use AESKW\A192KW as A192KWWrapper;
+use AESKW\A256KW as A256KWWrapper;
 use function in_array;
 use InvalidArgumentException;
 use function is_string;
@@ -68,6 +71,28 @@ abstract class AESKW implements KeyWrapping
             throw new InvalidArgumentException('The key parameter "k" is invalid.');
         }
 
-        return Base64UrlSafe::decode($k);
+        $k = Base64UrlSafe::decode($k);
+        $keySize = $this->getKeySize();
+        if (null !== $keySize && mb_strlen($k, '8bit') * 8 < $keySize) {
+            throw new InvalidArgumentException('Invalid key length.');
+        }
+
+        return $k;
+    }
+
+    private function getKeySize(): ?int
+    {
+        $wrapper = $this->getWrapper();
+        if ($wrapper instanceof A128KWWrapper) {
+            return 128;
+        }
+        if ($wrapper instanceof A192KWWrapper) {
+            return 192;
+        }
+        if ($wrapper instanceof A256KWWrapper) {
+            return 256;
+        }
+
+        return null;
     }
 }

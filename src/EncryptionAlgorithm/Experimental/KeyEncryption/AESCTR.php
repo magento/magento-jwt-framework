@@ -86,7 +86,27 @@ abstract class AESCTR implements KeyEncryption
             throw new InvalidArgumentException('The key parameter "k" is invalid.');
         }
 
-        return Base64UrlSafe::decode($k);
+        $k = Base64UrlSafe::decode($k);
+        $keySize = $this->getKeySize();
+        if (null !== $keySize && mb_strlen($k, '8bit') * 8 < $keySize) {
+            throw new InvalidArgumentException('Invalid key length.');
+        }
+
+        return $k;
+    }
+
+    private function getKeySize(): ?int
+    {
+        switch ($this->getMode()) {
+            case 'aes-128-ctr':
+                return 128;
+            case 'aes-192-ctr':
+                return 192;
+            case 'aes-256-ctr':
+                return 256;
+            default:
+                return null;
+        }
     }
 
     /**
