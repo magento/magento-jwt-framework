@@ -21,6 +21,7 @@ use function is_string;
 use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Core\Util\JsonConverter;
 use Jose\Component\Signature\JWS;
+use Jose\Component\Signature\Signature;
 use LogicException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 
@@ -102,9 +103,9 @@ final class JSONGeneralSerializer extends Serializer
         }
 
         $payload = $this->processPayload($rawPayload, $isPayloadEncoded);
-        $jws = new JWS($payload, $rawPayload);
+        $jwsSignatures = [];
         foreach ($signatures as $signature) {
-            $jws = $jws->addSignature(
+            $jwsSignatures[] = new Signature(
                 $signature['signature'],
                 $signature['protected'],
                 $signature['encoded_protected'],
@@ -112,7 +113,7 @@ final class JSONGeneralSerializer extends Serializer
             );
         }
 
-        return $jws;
+        return new JWS($payload, $rawPayload, false, $jwsSignatures);
     }
 
     /**
