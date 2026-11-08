@@ -14,18 +14,16 @@ declare(strict_types=1);
 namespace Jose\Component\Core\Util;
 
 use function array_key_exists;
+use function chr;
 use function count;
-use FG\ASN1\Universal\BitString;
-use FG\ASN1\Universal\Integer;
-use FG\ASN1\Universal\NullObject;
-use FG\ASN1\Universal\ObjectIdentifier;
-use FG\ASN1\Universal\OctetString;
-use FG\ASN1\Universal\Sequence;
 use InvalidArgumentException;
-use function is_array;
 use Jose\Component\Core\JWK;
+use function ltrim;
+use function ord;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use RuntimeException;
+use function sprintf;
+use function strlen;
 
 /**
  * @internal
@@ -33,7 +31,18 @@ use RuntimeException;
 class RSAKey
 {
     /**
-     * @var Sequence
+     * The limits of OpenSSL, in bytes: a modulus of 16384 bits at most, and a public exponent no longer than the
+     * modulus and of 64 bits at most above 3072 bits. RSA-PSS and RSAES compute the public operation in PHP, at a cost
+     * set by these lengths.
+     */
+    private const MAX_MODULUS_LENGTH = 2048;
+
+    private const SMALL_MODULUS_LENGTH = 384;
+
+    private const MAX_PUBLIC_EXPONENT_LENGTH = 8;
+
+    /**
+     * @var null|string
      */
     private $sequence;
 
@@ -48,7 +57,7 @@ class RSAKey
     private $values;
 
     /**
-     * @var BigInteger
+     * @var null|BigInteger
      */
     private $modulus;
 
@@ -58,9 +67,14 @@ class RSAKey
     private $modulus_length;
 
     /**
-     * @var BigInteger
+     * @var null|BigInteger
      */
     private $public_exponent;
+
+    /**
+     * @var bool
+     */
+    private $private_big_integers_populated = false;
 
     /**
      * @var null|BigInteger
@@ -85,7 +99,15 @@ class RSAKey
     private function __construct(JWK $data)
     {
         $this->values = $data->all();
-        $this->populateBigIntegers();
+        $modulusLength = $this->getMemberLength('n');
+        if ($modulusLength > self::MAX_MODULUS_LENGTH) {
+            throw new InvalidArgumentException('The key parameter "n" is too long.');
+        }
+        $limit = $modulusLength > self::SMALL_MODULUS_LENGTH ? self::MAX_PUBLIC_EXPONENT_LENGTH : $modulusLength;
+        if ($this->getMemberLength('e') > $limit) {
+            throw new InvalidArgumentException('The key parameter "e" is too long.');
+        }
+        $this->modulus_length = $modulusLength;
         $this->private = array_key_exists('d', $this->values);
     }
 
@@ -99,6 +121,10 @@ class RSAKey
 
     public function getModulus(): BigInteger
     {
+        if (null === $this->modulus) {
+            $this->modulus = $this->convertBase64StringToBigInteger($this->values['n']);
+        }
+
         return $this->modulus;
     }
 
@@ -119,11 +145,17 @@ class RSAKey
 
     public function getPublicExponent(): BigInteger
     {
+        if (null === $this->public_exponent) {
+            $this->public_exponent = $this->convertBase64StringToBigInteger($this->values['e']);
+        }
+
         return $this->public_exponent;
     }
 
     public function getPrivateExponent(): ?BigInteger
     {
+        $this->populatePrivateBigIntegers();
+
         return $this->private_exponent;
     }
 
@@ -132,6 +164,8 @@ class RSAKey
      */
     public function getPrimes(): array
     {
+        $this->populatePrivateBigIntegers();
+
         return $this->primes;
     }
 
@@ -140,11 +174,15 @@ class RSAKey
      */
     public function getExponents(): array
     {
+        $this->populatePrivateBigIntegers();
+
         return $this->exponents;
     }
 
     public function getCoefficient(): ?BigInteger
     {
+        $this->populatePrivateBigIntegers();
+
         return $this->coefficient;
     }
 
@@ -179,15 +217,10 @@ class RSAKey
     public function toPEM(): string
     {
         if (null === $this->sequence) {
-            $this->sequence = new Sequence();
-            if (array_key_exists('d', $this->values)) {
-                $this->initPrivateKey();
-            } else {
-                $this->initPublicKey();
-            }
+            $this->sequence = array_key_exists('d', $this->values) ? $this->getPrivateKeyDER() : $this->getPublicKeyDER();
         }
         $result = '-----BEGIN '.($this->private ? 'RSA PRIVATE' : 'PUBLIC').' KEY-----'.PHP_EOL;
-        $result .= chunk_split(base64_encode($this->sequence->getBinary()), 64, PHP_EOL);
+        $result .= chunk_split(base64_encode($this->sequence), 64, PHP_EOL);
         $result .= '-----END '.($this->private ? 'RSA PRIVATE' : 'PUBLIC').' KEY-----'.PHP_EOL;
 
         return $result;
@@ -257,29 +290,37 @@ class RSAKey
         return $m2->add($h->multiply($q));
     }
 
-    private function populateBigIntegers(): void
+    private function populatePrivateBigIntegers(): void
     {
-        $this->modulus = $this->convertBase64StringToBigInteger($this->values['n']);
-        $this->modulus_length = mb_strlen($this->getModulus()->toBytes(), '8bit');
-        $this->public_exponent = $this->convertBase64StringToBigInteger($this->values['e']);
+        if ($this->private_big_integers_populated || $this->isPublic()) {
+            return;
+        }
+        $this->private_exponent = $this->convertBase64StringToBigInteger($this->values['d']);
 
-        if (!$this->isPublic()) {
-            $this->private_exponent = $this->convertBase64StringToBigInteger($this->values['d']);
-
-            if (array_key_exists('p', $this->values) && array_key_exists('q', $this->values)) {
-                $this->primes = [
-                    $this->convertBase64StringToBigInteger($this->values['p']),
-                    $this->convertBase64StringToBigInteger($this->values['q']),
+        if (array_key_exists('p', $this->values) && array_key_exists('q', $this->values)) {
+            $this->primes = [
+                $this->convertBase64StringToBigInteger($this->values['p']),
+                $this->convertBase64StringToBigInteger($this->values['q']),
+            ];
+            if (array_key_exists('dp', $this->values) && array_key_exists('dq', $this->values) && array_key_exists('qi', $this->values)) {
+                $this->exponents = [
+                    $this->convertBase64StringToBigInteger($this->values['dp']),
+                    $this->convertBase64StringToBigInteger($this->values['dq']),
                 ];
-                if (array_key_exists('dp', $this->values) && array_key_exists('dq', $this->values) && array_key_exists('qi', $this->values)) {
-                    $this->exponents = [
-                        $this->convertBase64StringToBigInteger($this->values['dp']),
-                        $this->convertBase64StringToBigInteger($this->values['dq']),
-                    ];
-                    $this->coefficient = $this->convertBase64StringToBigInteger($this->values['qi']);
-                }
+                $this->coefficient = $this->convertBase64StringToBigInteger($this->values['qi']);
             }
         }
+        $this->private_big_integers_populated = true;
+    }
+
+    private function getMemberLength(string $member): int
+    {
+        $value = Base64UrlSafe::decode($this->values[$member]);
+        if ('' === $value) {
+            throw new InvalidArgumentException(sprintf('The key parameter "%s" is invalid.', $member));
+        }
+
+        return strlen(ltrim($value, "\0"));
     }
 
     private function convertBase64StringToBigInteger(string $value): BigInteger
@@ -287,63 +328,79 @@ class RSAKey
         return BigInteger::createFromBinaryString(Base64UrlSafe::decode($value));
     }
 
-    private function initPublicKey(): void
+    private function getPublicKeyDER(): string
     {
-        $oid_sequence = new Sequence();
-        $oid_sequence->addChild(new ObjectIdentifier('1.2.840.113549.1.1.1'));
-        $oid_sequence->addChild(new NullObject());
-        $this->sequence->addChild($oid_sequence);
-        $n = new Integer($this->fromBase64ToInteger($this->values['n']));
-        $e = new Integer($this->fromBase64ToInteger($this->values['e']));
-        $key_sequence = new Sequence();
-        $key_sequence->addChild($n);
-        $key_sequence->addChild($e);
-        $key_bit_string = new BitString(bin2hex($key_sequence->getBinary()));
-        $this->sequence->addChild($key_bit_string);
+        return self::derSequence(
+            self::rsaEncryptionAlgorithmIdentifier()
+            .self::derElement("\x03", "\0".self::derSequence(
+                $this->fromBase64ToInteger($this->values['n'])
+                .$this->fromBase64ToInteger($this->values['e'])
+            ))
+        );
     }
 
-    private function initPrivateKey(): void
+    private function getPrivateKeyDER(): string
     {
-        $this->sequence->addChild(new Integer(0));
-        $oid_sequence = new Sequence();
-        $oid_sequence->addChild(new ObjectIdentifier('1.2.840.113549.1.1.1'));
-        $oid_sequence->addChild(new NullObject());
-        $this->sequence->addChild($oid_sequence);
-        $v = new Integer(0);
-        $n = new Integer($this->fromBase64ToInteger($this->values['n']));
-        $e = new Integer($this->fromBase64ToInteger($this->values['e']));
-        $d = new Integer($this->fromBase64ToInteger($this->values['d']));
-        $p = new Integer($this->fromBase64ToInteger($this->values['p']));
-        $q = new Integer($this->fromBase64ToInteger($this->values['q']));
-        $dp = array_key_exists('dp', $this->values) ? new Integer($this->fromBase64ToInteger($this->values['dp'])) : new Integer(0);
-        $dq = array_key_exists('dq', $this->values) ? new Integer($this->fromBase64ToInteger($this->values['dq'])) : new Integer(0);
-        $qi = array_key_exists('qi', $this->values) ? new Integer($this->fromBase64ToInteger($this->values['qi'])) : new Integer(0);
-        $key_sequence = new Sequence();
-        $key_sequence->addChild($v);
-        $key_sequence->addChild($n);
-        $key_sequence->addChild($e);
-        $key_sequence->addChild($d);
-        $key_sequence->addChild($p);
-        $key_sequence->addChild($q);
-        $key_sequence->addChild($dp);
-        $key_sequence->addChild($dq);
-        $key_sequence->addChild($qi);
-        $key_octet_string = new OctetString(bin2hex($key_sequence->getBinary()));
-        $this->sequence->addChild($key_octet_string);
+        $zero = "\x02\x01\x00";
+
+        return self::derSequence(
+            $zero
+            .self::rsaEncryptionAlgorithmIdentifier()
+            .self::derElement("\x04", self::derSequence(
+                $zero
+                .$this->fromBase64ToInteger($this->values['n'])
+                .$this->fromBase64ToInteger($this->values['e'])
+                .$this->fromBase64ToInteger($this->values['d'])
+                .$this->fromBase64ToInteger($this->values['p'])
+                .$this->fromBase64ToInteger($this->values['q'])
+                .(array_key_exists('dp', $this->values) ? $this->fromBase64ToInteger($this->values['dp']) : $zero)
+                .(array_key_exists('dq', $this->values) ? $this->fromBase64ToInteger($this->values['dq']) : $zero)
+                .(array_key_exists('qi', $this->values) ? $this->fromBase64ToInteger($this->values['qi']) : $zero)
+            ))
+        );
     }
 
     /**
-     * @param string $value
-     *
-     * @return string
+     * The rsaEncryption object identifier (1.2.840.113549.1.1.1) with NULL parameters.
      */
-    private function fromBase64ToInteger($value)
+    private static function rsaEncryptionAlgorithmIdentifier(): string
     {
-        $unpacked = unpack('H*', Base64UrlSafe::decode($value));
-        if (!is_array($unpacked) || 0 === count($unpacked)) {
-            throw new InvalidArgumentException('Unable to get the private key');
+        return self::derSequence("\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x01\x01\x05\x00");
+    }
+
+    private static function derSequence(string $content): string
+    {
+        return self::derElement("\x30", $content);
+    }
+
+    private static function derElement(string $tag, string $content): string
+    {
+        $length = strlen($content);
+        if ($length < 0x80) {
+            return $tag.chr($length).$content;
+        }
+        $bytes = '';
+        for (; $length > 0; $length >>= 8) {
+            $bytes = chr($length & 0xFF).$bytes;
         }
 
-        return \Brick\Math\BigInteger::fromBase(current($unpacked), 16)->toBase(10);
+        return $tag.chr(0x80 | strlen($bytes)).$bytes.$content;
+    }
+
+    /**
+     * Writes the DER integer from the bytes of the member, without converting it into a big integer.
+     */
+    private function fromBase64ToInteger(string $value): string
+    {
+        $value = Base64UrlSafe::decode($value);
+        if ('' === $value) {
+            throw new InvalidArgumentException('Unable to get the private key');
+        }
+        $value = ltrim($value, "\0");
+        if ('' === $value || ord($value[0]) > 0x7F) {
+            $value = "\0".$value;
+        }
+
+        return self::derElement("\x02", $value);
     }
 }
