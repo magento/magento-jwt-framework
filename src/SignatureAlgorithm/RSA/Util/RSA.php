@@ -65,10 +65,8 @@ class RSA
     public static function signWithPSS(RSAKey $key, string $message, string $hash): string
     {
         $em = self::encodeEMSAPSS($message, 8 * $key->getModulusLength() - 1, Hash::$hash());
-        $message = BigInteger::createFromBinaryString($em);
-        $signature = RSAKey::exponentiate($key, $message);
 
-        return self::convertIntegerToOctetString($signature, $key->getModulusLength());
+        return RSAKey::applyPrivateKey($key, $em);
     }
 
     /**
