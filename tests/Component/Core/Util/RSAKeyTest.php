@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Jose\Tests\Component\Core\Util;
 
+use function array_flip;
+use function array_intersect_key;
+use function array_merge;
 use Brick\Math\Internal\Calculator;
 use Brick\Math\Internal\Calculator\NativeCalculator;
 use Brick\Math\Internal\CalculatorRegistry;
@@ -223,6 +226,79 @@ final class RSAKeyTest extends TestCase
                 return "\0".$modulus;
             },
         ];
+    }
+
+    /**
+     * @test
+     * @dataProvider privateKeyMembers
+     *
+     * @param string[] $members
+     */
+    public function thePrivateOperationIsTheModularExponentiationOfTheInput(array $members): void
+    {
+        [$key, $values] = self::generateKey(2048);
+        $modulus = $values['n'];
+        $public = RSAKey::createFromJWK($key->toPublic());
+        $private = RSAKey::createFromJWK(new JWK(array_intersect_key($key->all(), array_flip(array_merge(['kty'], $members)))));
+
+        foreach ([
+            str_repeat("\0", 256),
+            str_repeat("\0", 255)."\1",
+            substr($modulus, 0, -1).chr(ord($modulus[-1]) - 1),
+            "\0".random_bytes(255),
+            "\0".random_bytes(255),
+        ] as $input) {
+            $expected = RSAKey::exponentiate($private, BigInteger::createFromBinaryString($input))->toBytes();
+            $expected = str_pad($expected, 256, "\0", STR_PAD_LEFT);
+
+            static::assertSame($expected, RSAKey::applyPrivateKey($private, $input));
+            static::assertSame($input, RSAKey::applyPublicKey($public, RSAKey::applyPrivateKey($private, $input)));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string[]}>
+     */
+    public static function privateKeyMembers(): iterable
+    {
+        yield 'every member' => [['n', 'e', 'd', 'p', 'q', 'dp', 'dq', 'qi']];
+        yield 'without the CRT members' => [['n', 'e', 'd']];
+        yield 'with only some of the CRT members' => [['n', 'e', 'd', 'p', 'q']];
+    }
+
+    /**
+     * @test
+     * @dataProvider nonRepresentatives
+     *
+     * @param callable(string): string $input
+     */
+    public function aValueThatIsNotARepresentativeIsRejectedByThePrivateKey(callable $input): void
+    {
+        [$key, $members] = self::generateKey(2048);
+
+        $this->expectException(RuntimeException::class);
+
+        RSAKey::applyPrivateKey(RSAKey::createFromJWK($key), $input($members['n']));
+    }
+
+    /**
+     * @test
+     */
+    public function rsaOaepDecryptionDoesNotDependOnTheCalculator(): void
+    {
+        [$key] = self::generateKey(4096);
+        $cek = random_bytes(32);
+        $additionalHeader = [];
+        $encryptedKey = (new RSAOAEP256())->encryptKey($key->toPublic(), $cek, [], $additionalHeader);
+        self::useCalculator(new NativeCalculator());
+        $start = self::cpuTime();
+
+        $decrypted = (new RSAOAEP256())->decryptKey($key, $encryptedKey, []);
+        $elapsed = self::cpuTime() - $start;
+        self::useCalculator(null);
+
+        static::assertSame($cek, $decrypted);
+        static::assertLessThan(1, $elapsed);
     }
 
     /**
