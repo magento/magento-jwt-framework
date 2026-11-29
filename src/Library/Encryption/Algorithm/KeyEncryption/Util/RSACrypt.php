@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Jose\Component\Encryption\Algorithm\KeyEncryption\Util;
 
 use InvalidArgumentException;
-use Jose\Component\Core\Util\BigInteger;
 use Jose\Component\Core\Util\Hash;
 use Jose\Component\Core\Util\RSAKey;
 use LogicException;
@@ -91,10 +90,7 @@ final class RSACrypt
         if (mb_strlen($c, '8bit') !== $key->getModulusLength()) {
             throw new InvalidArgumentException('Unable to decrypt');
         }
-        $c = BigInteger::createFromBinaryString($c);
-        $m = self::getRSADP($key, $c);
-        $em = self::convertIntegerToOctetString($m, $key->getModulusLength());
-
+        $em = RSAKey::applyPrivateKey($key, $c);
         if ($expectedKeyLength === null) {
             if (ord($em[0]) !== 0 || ord($em[1]) > 2) {
                 throw new InvalidArgumentException('Unable to decrypt');
@@ -199,36 +195,6 @@ final class RSACrypt
         );
     }
 
-    private static function convertIntegerToOctetString(BigInteger $x, int $xLen): string
-    {
-        $x = $x->toBytes();
-        if (mb_strlen($x, '8bit') > $xLen) {
-            throw new RuntimeException('Invalid length.');
-        }
-
-        return str_pad($x, $xLen, chr(0), STR_PAD_LEFT);
-    }
-
-    /**
-     * Octet-String-to-Integer primitive.
-     */
-    private static function convertOctetStringToInteger(string $x): BigInteger
-    {
-        return BigInteger::createFromBinaryString($x);
-    }
-
-    /**
-     * RSA DP.
-     */
-    private static function getRSADP(RSAKey $key, BigInteger $c): BigInteger
-    {
-        if ($c->compare(BigInteger::createFromDecimal(0)) < 0 || $c->compare($key->getModulus()) >= 0) {
-            throw new RuntimeException();
-        }
-
-        return RSAKey::exponentiate($key, $c);
-    }
-
     /**
      * MGF1.
      */
@@ -268,9 +234,7 @@ final class RSACrypt
      */
     private static function getRSAESOAEP(RSAKey $key, string $c, Hash $hash): string
     {
-        $c = self::convertOctetStringToInteger($c);
-        $m = self::getRSADP($key, $c);
-        $em = self::convertIntegerToOctetString($m, $key->getModulusLength());
+        $em = RSAKey::applyPrivateKey($key, $c);
         $lHash = $hash->hash('');
         $maskedSeed = mb_substr($em, 1, $hash->getLength(), '8bit');
         $maskedDB = mb_substr($em, $hash->getLength() + 1, null, '8bit');
