@@ -357,10 +357,12 @@ class ECKey
     {
         $nistCurveSize = self::getNistCurveSize($jwk->get('crv'));
         $length = (int) ceil($nistCurveSize / 8);
+        $binX = ltrim(Base64UrlSafe::decode($jwk->get('x')), "\0");
+        $binY = ltrim(Base64UrlSafe::decode($jwk->get('y')), "\0");
 
         return
             "\04"
-            .str_pad(Base64UrlSafe::decode($jwk->get('x')), $length, "\0", STR_PAD_LEFT)
-            .str_pad(Base64UrlSafe::decode($jwk->get('y')), $length, "\0", STR_PAD_LEFT);
+            .str_pad($binX, $length, "\0", STR_PAD_LEFT)
+            .str_pad($binY, $length, "\0", STR_PAD_LEFT);
     }
 }

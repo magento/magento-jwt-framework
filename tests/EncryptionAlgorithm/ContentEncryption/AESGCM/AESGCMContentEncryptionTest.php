@@ -18,6 +18,9 @@ use Jose\Component\Encryption\Algorithm\ContentEncryption\A128GCM;
 use Jose\Component\Encryption\Algorithm\ContentEncryption\A192GCM;
 use Jose\Component\Encryption\Algorithm\ContentEncryption\A256GCM;
 use PHPUnit\Framework\TestCase;
+use Jose\Component\Encryption\Algorithm\ContentEncryption\AESGCM;
+use RuntimeException;
+use function sprintf;
 
 /**
  * @group unit
@@ -108,6 +111,38 @@ class AESGCMContentEncryptionTest extends TestCase
 
         static::assertEquals('eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ', $header);
         static::assertEquals($expected_plaintext, $algorithm->decryptContent($cyphertext, $cek, $iv, null, $header, $tag));
+    }
+
+    /**
+     * @dataProvider dataTruncatedTags
+     * @test
+     */
+    public function truncatedTagIsRejected(AESGCM $algorithm, int $length): void
+    {
+        $header = Base64UrlSafe::encodeUnpadded(json_encode([
+            'alg' => 'dir',
+            'enc' => $algorithm->name(),
+        ]));
+        $tag = null;
+        $cek = random_bytes($algorithm->getCEKSize() / 8);
+        $iv = random_bytes(96 / 8);
+        $cyphertext = $algorithm->encryptContent('Live long and Prosper.', $cek, $iv, null, $header, $tag);
+        static::assertIsString($tag);
+        $truncatedTag = mb_substr($tag, 0, $length, '8bit');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Unable to decrypt the content');
+
+        $algorithm->decryptContent($cyphertext, $cek, $iv, null, $header, $truncatedTag);
+    }
+
+    public static function dataTruncatedTags(): iterable
+    {
+        foreach ([new A128GCM(), new A192GCM(), new A256GCM()] as $algorithm) {
+            foreach ([0, 1, 4, 8, 12, 15] as $length) {
+                yield sprintf('%s, %d bytes', $algorithm->name(), $length) => [$algorithm, $length];
+            }
+        }
     }
 
     private function convertArrayToBinString(array $data): string

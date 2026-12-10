@@ -16,6 +16,7 @@ namespace Jose\Component\Encryption\Serializer;
 use function array_key_exists;
 use function count;
 use InvalidArgumentException;
+use Jose\Component\Core\Util\BoundedJsonDecoder;
 use Jose\Component\Core\Util\JsonConverter;
 use Jose\Component\Encryption\JWE;
 use Jose\Component\Encryption\Recipient;
@@ -76,21 +77,22 @@ final class JSONGeneralSerializer implements JWESerializer
 
     public function unserialize(string $input): JWE
     {
-        $data = JsonConverter::decode($input);
+        $json = new BoundedJsonDecoder();
+        $data = $json->decode($input);
         $this->checkData($data);
 
         $ciphertext = Base64UrlSafe::decode($data['ciphertext']);
         $iv = Base64UrlSafe::decode($data['iv']);
         $tag = Base64UrlSafe::decode($data['tag']);
         $aad = array_key_exists('aad', $data) ? Base64UrlSafe::decode($data['aad']) : null;
-        [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader] = $this->processHeaders($data);
+        [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader] = $this->processHeaders($data, $json);
         $recipients = [];
         foreach ($data['recipients'] as $recipient) {
             [$encryptedKey, $header] = $this->processRecipient($recipient);
             $recipients[] = new Recipient($header, $encryptedKey);
         }
 
-        return new JWE(
+        $jwe = new JWE(
             $ciphertext,
             $iv,
             $tag,
@@ -100,6 +102,23 @@ final class JSONGeneralSerializer implements JWESerializer
             $encodedSharedProtectedHeader,
             $recipients
         );
+        $this->checkSharedHeaderParameters($jwe);
+
+        return $jwe;
+    }
+
+    /**
+     * The parameters of the shared headers are decoded once, then checked and merged again for each recipient: they
+     * count once per recipient against the bound of the JSON decoder.
+     *
+     * @throws InvalidArgumentException if the shared headers hold too many parameters for the number of recipients
+     */
+    private function checkSharedHeaderParameters(JWE $jwe): void
+    {
+        $sharedParameters = count($jwe->getSharedProtectedHeader()) + count($jwe->getSharedHeader());
+        if ($sharedParameters * $jwe->countRecipients() > BoundedJsonDecoder::MAX_VALUES) {
+            throw new InvalidArgumentException('The shared headers of the token hold too many parameters for its number of recipients.');
+        }
     }
 
     /**
@@ -120,10 +139,10 @@ final class JSONGeneralSerializer implements JWESerializer
         return [$encryptedKey, $header];
     }
 
-    private function processHeaders(array $data): array
+    private function processHeaders(array $data, BoundedJsonDecoder $json): array
     {
         $encodedSharedProtectedHeader = array_key_exists('protected', $data) ? $data['protected'] : null;
-        $sharedProtectedHeader = $encodedSharedProtectedHeader ? JsonConverter::decode(Base64UrlSafe::decode($encodedSharedProtectedHeader)) : [];
+        $sharedProtectedHeader = $encodedSharedProtectedHeader ? $json->decode(Base64UrlSafe::decode($encodedSharedProtectedHeader)) : [];
         $sharedHeader = array_key_exists('unprotected', $data) ? $data['unprotected'] : [];
 
         return [$encodedSharedProtectedHeader, $sharedProtectedHeader, $sharedHeader];

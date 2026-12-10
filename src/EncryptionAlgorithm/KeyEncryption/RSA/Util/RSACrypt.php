@@ -14,10 +14,7 @@ declare(strict_types=1);
 namespace Jose\Component\Encryption\Algorithm\KeyEncryption\Util;
 
 use function chr;
-use function count;
 use InvalidArgumentException;
-use function is_array;
-use Jose\Component\Core\Util\BigInteger;
 use Jose\Component\Core\Util\Hash;
 use Jose\Component\Core\Util\RSAKey;
 use function ord;
@@ -52,8 +49,13 @@ class RSACrypt
         }
     }
 
-    public static function decrypt(RSAKey $key, string $plaintext, int $mode, ?string $hash = null, ?int $expectedKeyLength = null): string
-    {
+    public static function decrypt(
+        RSAKey $key,
+        string $plaintext,
+        int $mode,
+        ?string $hash = null,
+        ?int $expectedKeyLength = null
+    ): string {
         switch ($mode) {
             case self::ENCRYPTION_OAEP:
                 return self::decryptWithRSAOAEP($key, $plaintext, $hash);
@@ -83,10 +85,7 @@ class RSACrypt
         $type = 2;
         $data = chr(0).chr($type).$ps.chr(0).$data;
 
-        $data = BigInteger::createFromBinaryString($data);
-        $c = self::getRSAEP($key, $data);
-
-        return self::convertIntegerToOctetString($c, $key->getModulusLength());
+        return RSAKey::applyPublicKey($key, $data);
     }
 
     public static function decryptWithRSA15(RSAKey $key, string $c, ?int $expectedKeyLength = null): string
@@ -94,68 +93,22 @@ class RSACrypt
         if (mb_strlen($c, '8bit') !== $key->getModulusLength()) {
             throw new InvalidArgumentException('Unable to decrypt');
         }
-        $c = BigInteger::createFromBinaryString($c);
-        $m = self::getRSADP($key, $c);
-        $em = self::convertIntegerToOctetString($m, $key->getModulusLength());
-        if (null !== $expectedKeyLength) {
-            return self::extractRSA15KeyOrRandom($em, $expectedKeyLength);
-        }
-        if (0 !== ord($em[0]) || ord($em[1]) > 2) {
-            throw new InvalidArgumentException('Unable to decrypt');
-        }
-        $ps = mb_substr($em, 2, (int) mb_strpos($em, chr(0), 2, '8bit') - 2, '8bit');
-        $m = mb_substr($em, mb_strlen($ps, '8bit') + 3, null, '8bit');
-        if (mb_strlen($ps, '8bit') < 8) {
-            throw new InvalidArgumentException('Unable to decrypt');
+        $em = RSAKey::applyPrivateKey($key, $c);
+
+        if ($expectedKeyLength === null) {
+            if (ord($em[0]) !== 0 || ord($em[1]) > 2) {
+                throw new InvalidArgumentException('Unable to decrypt');
+            }
+            $ps = mb_substr($em, 2, (int) mb_strpos($em, chr(0), 2, '8bit') - 2, '8bit');
+            $m = mb_substr($em, mb_strlen($ps, '8bit') + 3, null, '8bit');
+            if (mb_strlen($ps, '8bit') < 8) {
+                throw new InvalidArgumentException('Unable to decrypt');
+            }
+
+            return $m;
         }
 
-        return $m;
-    }
-
-    /**
-     * Encryption.
-     */
-    public static function encryptWithRSAOAEP(RSAKey $key, string $plaintext, string $hash_algorithm): string
-    {
-        /** @var Hash $hash */
-        $hash = Hash::$hash_algorithm();
-        $length = $key->getModulusLength() - 2 * $hash->getLength() - 2;
-        if (0 >= $length) {
-            throw new RuntimeException();
-        }
-        $plaintext = mb_str_split($plaintext, $length, '8bit');
-        if (!is_array($plaintext)) {
-            throw new RuntimeException('Invalid payload');
-        }
-        $ciphertext = '';
-        foreach ($plaintext as $m) {
-            $ciphertext .= self::encryptRSAESOAEP($key, $m, $hash);
-        }
-
-        return $ciphertext;
-    }
-
-    /**
-     * Decryption.
-     */
-    public static function decryptWithRSAOAEP(RSAKey $key, string $ciphertext, string $hash_algorithm): string
-    {
-        if (0 >= $key->getModulusLength()) {
-            throw new RuntimeException('Invalid modulus length');
-        }
-        $hash = Hash::$hash_algorithm();
-        $ciphertext = mb_str_split($ciphertext, $key->getModulusLength(), '8bit');
-        if (!is_array($ciphertext)) {
-            throw new RuntimeException('Invalid ciphertext');
-        }
-        $ciphertext[count($ciphertext) - 1] = str_pad($ciphertext[count($ciphertext) - 1], $key->getModulusLength(), chr(0), STR_PAD_LEFT);
-        $plaintext = '';
-        foreach ($ciphertext as $c) {
-            $temp = self::getRSAESOAEP($key, $c, $hash);
-            $plaintext .= $temp;
-        }
-
-        return $plaintext;
+        return self::extractRSA15KeyOrRandom($em, $expectedKeyLength);
     }
 
     private static function extractRSA15KeyOrRandom(string $em, int $expectedKeyLength): string
@@ -165,11 +118,14 @@ class RSACrypt
         }
         $k = mb_strlen($em, '8bit');
         $random = random_bytes($expectedKeyLength);
+
         if ($k < $expectedKeyLength + 11) {
             return $random;
         }
         $candidate = mb_substr($em, $k - $expectedKeyLength, null, '8bit');
+
         $valid = self::ctEq(ord($em[0]), 0x00) & self::ctEq(ord($em[1]), 0x02);
+
         $seenSeparator = 0;
         $separatorIndex = 0;
         $psLength = 0;
@@ -180,8 +136,10 @@ class RSACrypt
             $psLength += (1 - $seenSeparator) & (1 - $isZero);
             $seenSeparator |= $isZero;
         }
+
         $valid &= $seenSeparator;
         $valid &= self::ctGe($psLength, 8);
+
         $messageLength = $k - $separatorIndex - 1;
         $valid &= self::ctEq($messageLength, $expectedKeyLength);
 
@@ -207,46 +165,37 @@ class RSACrypt
         return ($a & $mask) | ($b & ~$mask);
     }
 
-    private static function convertIntegerToOctetString(BigInteger $x, int $xLen): string
-    {
-        $x = $x->toBytes();
-        if (mb_strlen($x, '8bit') > $xLen) {
-            throw new RuntimeException('Invalid length.');
-        }
-
-        return str_pad($x, $xLen, chr(0), STR_PAD_LEFT);
-    }
-
     /**
-     * Octet-String-to-Integer primitive.
+     * Encryption.
      */
-    private static function convertOctetStringToInteger(string $x): BigInteger
+    public static function encryptWithRSAOAEP(RSAKey $key, string $plaintext, string $hash_algorithm): string
     {
-        return BigInteger::createFromBinaryString($x);
-    }
-
-    /**
-     * RSA EP.
-     */
-    private static function getRSAEP(RSAKey $key, BigInteger $m): BigInteger
-    {
-        if ($m->compare(BigInteger::createFromDecimal(0)) < 0 || $m->compare($key->getModulus()) > 0) {
+        /** @var Hash $hash */
+        $hash = Hash::$hash_algorithm();
+        $length = $key->getModulusLength() - 2 * $hash->getLength() - 2;
+        if (0 >= $length) {
             throw new RuntimeException();
         }
+        if (mb_strlen($plaintext, '8bit') > $length) {
+            throw new InvalidArgumentException('Message too long');
+        }
 
-        return RSAKey::exponentiate($key, $m);
+        return self::encryptRSAESOAEP($key, $plaintext, $hash);
     }
 
     /**
-     * RSA DP.
+     * Decryption.
      */
-    private static function getRSADP(RSAKey $key, BigInteger $c): BigInteger
+    public static function decryptWithRSAOAEP(RSAKey $key, string $ciphertext, string $hash_algorithm): string
     {
-        if ($c->compare(BigInteger::createFromDecimal(0)) < 0 || $c->compare($key->getModulus()) > 0) {
-            throw new RuntimeException();
+        if (0 >= $key->getModulusLength()) {
+            throw new RuntimeException('Invalid modulus length');
+        }
+        if (mb_strlen($ciphertext, '8bit') > $key->getModulusLength()) {
+            throw new RuntimeException('Unable to decrypt');
         }
 
-        return RSAKey::exponentiate($key, $c);
+        return self::getRSAESOAEP($key, str_pad($ciphertext, $key->getModulusLength(), chr(0), STR_PAD_LEFT), Hash::$hash_algorithm());
     }
 
     /**
@@ -280,10 +229,7 @@ class RSACrypt
         $maskedSeed = $seed ^ $seedMask;
         $em = chr(0).$maskedSeed.$maskedDB;
 
-        $m = self::convertOctetStringToInteger($em);
-        $c = self::getRSAEP($key, $m);
-
-        return self::convertIntegerToOctetString($c, $key->getModulusLength());
+        return RSAKey::applyPublicKey($key, $em);
     }
 
     /**
@@ -291,9 +237,7 @@ class RSACrypt
      */
     private static function getRSAESOAEP(RSAKey $key, string $c, Hash $hash): string
     {
-        $c = self::convertOctetStringToInteger($c);
-        $m = self::getRSADP($key, $c);
-        $em = self::convertIntegerToOctetString($m, $key->getModulusLength());
+        $em = RSAKey::applyPrivateKey($key, $c);
         $lHash = $hash->hash('');
         $maskedSeed = mb_substr($em, 1, $hash->getLength(), '8bit');
         $maskedDB = mb_substr($em, $hash->getLength() + 1, null, '8bit');

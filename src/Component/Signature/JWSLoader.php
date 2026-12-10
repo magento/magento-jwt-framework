@@ -14,10 +14,15 @@ declare(strict_types=1);
 namespace Jose\Component\Signature;
 
 use Exception;
+use function func_get_arg;
+use function func_num_args;
+use InvalidArgumentException;
+use function is_int;
 use Jose\Component\Checker\HeaderCheckerManager;
 use Jose\Component\Core\JWK;
 use Jose\Component\Core\JWKSet;
 use Jose\Component\Signature\Serializer\JWSSerializerManager;
+use function sprintf;
 use Throwable;
 
 class JWSLoader
@@ -33,18 +38,30 @@ class JWSLoader
     private $headerCheckerManager;
 
     /**
+     * @var null|int
+     */
+    private $maxSignatures;
+
+    /**
      * @var JWSSerializerManager
      */
     private $serializerManager;
 
     /**
-     * JWSLoader constructor.
+     * A fourth argument sets the maximum number of signatures of a token: a token with more is rejected before any
+     * of them is processed. Without it, the number is not limited. That argument is not part of the signature yet and
+     * is read with func_num_args()/func_get_arg(3), so that classes extending this one remain compatible.
      */
     public function __construct(JWSSerializerManager $serializerManager, JWSVerifier $jwsVerifier, ?HeaderCheckerManager $headerCheckerManager)
     {
         $this->serializerManager = $serializerManager;
         $this->jwsVerifier = $jwsVerifier;
         $this->headerCheckerManager = $headerCheckerManager;
+        $maxSignatures = func_num_args() > 3 ? func_get_arg(3) : null;
+        if (null !== $maxSignatures && (!is_int($maxSignatures) || $maxSignatures < 1)) {
+            throw new InvalidArgumentException('The maximum number of signatures must be a positive integer.');
+        }
+        $this->maxSignatures = $maxSignatures;
     }
 
     /**
@@ -95,6 +112,9 @@ class JWSLoader
         try {
             $jws = $this->serializerManager->unserialize($token);
             $nbSignatures = $jws->countSignatures();
+            if (null !== $this->maxSignatures && $nbSignatures > $this->maxSignatures) {
+                throw new InvalidArgumentException(sprintf('The token has too many signatures. The maximum allowed number is %d.', $this->maxSignatures));
+            }
             for ($i = 0; $i < $nbSignatures; ++$i) {
                 if ($this->processSignature($jws, $keyset, $i, $payload)) {
                     $signature = $i;

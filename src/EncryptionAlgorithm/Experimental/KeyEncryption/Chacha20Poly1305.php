@@ -57,8 +57,8 @@ final class Chacha20Poly1305 implements KeyEncryption
             throw new RuntimeException('Unable to encrypt the CEK');
         }
 
-        $additionalHeader['nonce'] = Base64Url::encode($nonce);
-        $additionalHeader['tag'] = Base64Url::encode($tag);
+        $additionalHeader['nonce'] = Base64UrlSafe::encodeUnpadded($nonce);
+        $additionalHeader['tag'] = Base64UrlSafe::encodeUnpadded($tag);
 
         return $result;
     }
@@ -75,7 +75,13 @@ final class Chacha20Poly1305 implements KeyEncryption
         if (12 !== mb_strlen($nonce, '8bit')) {
             throw new InvalidArgumentException('The header parameter "nonce" is not valid.');
         }
-        $tag = Base64Url::decode($header['tag']);
+        if (!isset($header['tag'])) {
+            throw new InvalidArgumentException('The header parameter "tag" is missing.');
+        }
+        if (!is_string($header['tag'])) {
+            throw new InvalidArgumentException('The header parameter "tag" is not valid.');
+        }
+        $tag = Base64UrlSafe::decode($header['tag']);
         if (16 !== mb_strlen($tag, '8bit')) {
             throw new InvalidArgumentException('The header parameter "tag" is not valid.');
         }
@@ -109,7 +115,12 @@ final class Chacha20Poly1305 implements KeyEncryption
             throw new InvalidArgumentException('The key parameter "k" is invalid.');
         }
 
-        return Base64UrlSafe::decode($k);
+        $k = Base64UrlSafe::decode($k);
+        if (mb_strlen($k, '8bit') < 32) {
+            throw new InvalidArgumentException('Invalid key length.');
+        }
+
+        return $k;
     }
 
     /**

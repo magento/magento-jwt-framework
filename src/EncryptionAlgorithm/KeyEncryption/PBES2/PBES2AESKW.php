@@ -54,6 +54,11 @@ abstract class PBES2AESKW implements KeyWrapping
         return ['oct'];
     }
 
+    public function getMaxCount(): int
+    {
+        return $this->max_count;
+    }
+
     public function wrapKey(JWK $key, string $cek, array $completeHeader, array &$additionalHeader): string
     {
         $password = $this->getKey($key);

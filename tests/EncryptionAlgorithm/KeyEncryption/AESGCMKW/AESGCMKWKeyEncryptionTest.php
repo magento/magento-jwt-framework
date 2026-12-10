@@ -21,6 +21,9 @@ use Jose\Component\Encryption\Algorithm\KeyEncryption\A128GCMKW;
 use Jose\Component\Encryption\Algorithm\KeyEncryption\A192GCMKW;
 use Jose\Component\Encryption\Algorithm\KeyEncryption\A256GCMKW;
 use PHPUnit\Framework\TestCase;
+use Jose\Component\Encryption\Algorithm\KeyEncryption\AESGCMKW;
+use RuntimeException;
+use function sprintf;
 
 /**
  * @group AESGCMKW
@@ -146,5 +149,37 @@ class AESGCMKWKeyEncryptionTest extends TestCase
         static::assertNotNull($header['iv']);
         static::assertNotNull($header['tag']);
         static::assertEquals($cek, $aeskw->unwrapKey($key, $wrapped_cek, $header));
+    }
+
+    /**
+     * @dataProvider dataTruncatedTags
+     * @test
+     */
+    public function truncatedTagIsRejected(AESGCMKW $algorithm, int $keySize, int $length): void
+    {
+        $header = [];
+        $key = new JWK([
+            'kty' => 'oct',
+            'k' => Base64UrlSafe::encodeUnpadded(random_bytes($keySize)),
+        ]);
+        $cek = random_bytes(32);
+
+        $wrapped_cek = $algorithm->wrapKey($key, $cek, $header, $header);
+        $tag = Base64UrlSafe::decode($header['tag']);
+        $header['tag'] = Base64UrlSafe::encodeUnpadded(mb_substr($tag, 0, $length, '8bit'));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Unable to decrypt the CEK');
+
+        $algorithm->unwrapKey($key, $wrapped_cek, $header);
+    }
+
+    public static function dataTruncatedTags(): iterable
+    {
+        foreach ([[new A128GCMKW(), 16], [new A192GCMKW(), 24], [new A256GCMKW(), 32]] as [$algorithm, $keySize]) {
+            foreach ([0, 1, 4, 8, 12, 15] as $length) {
+                yield sprintf('%s, %d bytes', $algorithm->name(), $length) => [$algorithm, $keySize, $length];
+            }
+        }
     }
 }

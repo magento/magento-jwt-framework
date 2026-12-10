@@ -13,11 +13,16 @@ declare(strict_types=1);
 
 namespace Jose\Component\Encryption;
 
+use function func_get_arg;
+use function func_num_args;
+use InvalidArgumentException;
+use function is_int;
 use Jose\Component\Checker\HeaderCheckerManager;
 use Jose\Component\Core\JWK;
 use Jose\Component\Core\JWKSet;
 use Jose\Component\Encryption\Serializer\JWESerializerManager;
 use RuntimeException;
+use function sprintf;
 use Throwable;
 
 class JWELoader
@@ -33,18 +38,30 @@ class JWELoader
     private $headerCheckerManager;
 
     /**
+     * @var null|int
+     */
+    private $maxRecipients;
+
+    /**
      * @var JWESerializerManager
      */
     private $serializerManager;
 
     /**
-     * JWELoader constructor.
+     * A fourth argument sets the maximum number of recipients of a token: a token with more is rejected before any
+     * of them is processed. Without it, the number is not limited. That argument is not part of the signature yet and
+     * is read with func_num_args()/func_get_arg(3), so that classes extending this one remain compatible.
      */
     public function __construct(JWESerializerManager $serializerManager, JWEDecrypter $jweDecrypter, ?HeaderCheckerManager $headerCheckerManager)
     {
         $this->serializerManager = $serializerManager;
         $this->jweDecrypter = $jweDecrypter;
         $this->headerCheckerManager = $headerCheckerManager;
+        $maxRecipients = func_num_args() > 3 ? func_get_arg(3) : null;
+        if (null !== $maxRecipients && (!is_int($maxRecipients) || $maxRecipients < 1)) {
+            throw new InvalidArgumentException('The maximum number of recipients must be a positive integer.');
+        }
+        $this->maxRecipients = $maxRecipients;
     }
 
     /**
@@ -93,6 +110,9 @@ class JWELoader
         try {
             $jwe = $this->serializerManager->unserialize($token);
             $nbRecipients = $jwe->countRecipients();
+            if (null !== $this->maxRecipients && $nbRecipients > $this->maxRecipients) {
+                throw new InvalidArgumentException(sprintf('The token has too many recipients. The maximum allowed number is %d.', $this->maxRecipients));
+            }
             for ($i = 0; $i < $nbRecipients; ++$i) {
                 if ($this->processRecipient($jwe, $keyset, $i)) {
                     $recipient = $i;

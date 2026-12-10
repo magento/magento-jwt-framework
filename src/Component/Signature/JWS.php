@@ -14,7 +14,10 @@ declare(strict_types=1);
 namespace Jose\Component\Signature;
 
 use function count;
+use function func_get_arg;
+use function func_num_args;
 use InvalidArgumentException;
+use function is_array;
 use Jose\Component\Core\JWT;
 
 class JWS implements JWT
@@ -39,11 +42,25 @@ class JWS implements JWT
      */
     private $payload;
 
+    /**
+     * The signatures may be given as a fourth argument, a list of Signature objects. That argument is not declared
+     * for BC reasons and is read with func_num_args()/func_get_arg(3).
+     */
     public function __construct(?string $payload, ?string $encodedPayload = null, bool $isPayloadDetached = false)
     {
         $this->payload = $payload;
         $this->encodedPayload = $encodedPayload;
         $this->isPayloadDetached = $isPayloadDetached;
+        $signatures = func_num_args() > 3 ? func_get_arg(3) : [];
+        if (!is_array($signatures)) {
+            throw new InvalidArgumentException('The signatures must be a list of Signature objects.');
+        }
+        foreach ($signatures as $signature) {
+            if (!$signature instanceof Signature) {
+                throw new InvalidArgumentException('The signatures must be a list of Signature objects.');
+            }
+            $this->signatures[] = $signature;
+        }
     }
 
     public function getPayload(): ?string
