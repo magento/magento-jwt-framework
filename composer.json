@@ -128,7 +128,8 @@
         "web-token/jwt-signature-pack": "self.version",
         "web-token/jwt-util-ecc": "self.version",
         "web-token/signature-pack": "self.version",
-        "web-token/jwt-experimental": "self.version"
+        "web-token/jwt-experimental": "self.version",
+        "web-token/jwt-framework": "3.4.13"
     },
     "suggest": {
         "bjeavons/zxcvbn-php": "Adds key quality check for oct keys.",
