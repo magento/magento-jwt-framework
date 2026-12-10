@@ -141,8 +141,7 @@
         "spomky-labs/aes-key-wrap": "To enable AES Key Wrap algorithm."
     },
     "conflict": {
-        "spomky-labs/jose": "*",
-        "web-token/jwt-framework": "*"
+        "spomky-labs/jose": "*"
     },
     "config": {
         "sort-packages": true,
